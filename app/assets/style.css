@@ -179,3 +179,17 @@ button:hover, .button:hover { border-color: var(--accent); text-decoration: none
 .lang-switcher a { color: var(--muted, #888); text-decoration: none; }
 .lang-switcher a:hover { text-decoration: underline; }
 .lang-switcher a.current { color: inherit; font-weight: 700; }
+
+/* Per-language fonts: avoid mixed fallback (e.g. simplified-only glyphs) */
+html[lang="zh"] {
+  --serif: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
+  --sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+html[lang="ko"] {
+  --serif: "Noto Serif KR", "Nanum Myeongjo", "AppleMyungjo", "Batang", serif;
+  --sans: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+}
+html[lang="en"] {
+  --serif: Georgia, "Times New Roman", serif;
+  --sans: -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
