@@ -168,3 +168,6 @@ sudo restorecon -R /var/www/html/myblog/uploads
 - DB: `mysqldump -u myblog -p myblog > myblog-$(date +%F).sql`
 - 画像: `uploads/` ディレクトリごとコピー
 - 設定: `config.php`（パスワード・トークンのハッシュ含むので保管に注意）
+
+> セッションはDB（`sessions`テーブル、初回アクセス時に自動作成）に保存されます。
+> サーバーの `session.save_path` が書き込み不可でもログイン／CSRFが壊れません。

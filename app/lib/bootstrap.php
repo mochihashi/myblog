@@ -84,6 +84,11 @@ function db(): PDO
             updated_at TEXT NOT NULL,
             published_at TEXT
         )");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS sessions (
+            id TEXT PRIMARY KEY,
+            data TEXT NOT NULL,
+            expires_at INTEGER NOT NULL
+        )");
     } else {
         $pdo->exec("CREATE TABLE IF NOT EXISTS posts (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -98,6 +103,13 @@ function db(): PDO
             PRIMARY KEY (id),
             UNIQUE KEY uq_posts_slug (slug),
             KEY idx_posts_status_pub (status, published_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS sessions (
+            id VARCHAR(128) NOT NULL,
+            data MEDIUMTEXT NOT NULL,
+            expires_at BIGINT NOT NULL,
+            PRIMARY KEY (id),
+            KEY idx_sessions_expires (expires_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     }
     return $pdo;
@@ -247,6 +259,42 @@ function excerpt(string $bodyMd, int $len = 140): string
 }
 
 // ---- Session / auth / CSRF ----
+
+// Sessions are stored in the DB: some hosts (e.g. AL2023 php-fpm) have an
+// unwritable session.save_path, which silently breaks login/CSRF.
+class DbSessionHandler implements SessionHandlerInterface
+{
+    public function open(string $path, string $name): bool { return true; }
+    public function close(): bool { return true; }
+    public function read(string $id): string|false
+    {
+        $st = db()->prepare('SELECT data FROM sessions WHERE id = ? AND expires_at > ?');
+        $st->execute([$id, time()]);
+        $row = $st->fetch();
+        return $row ? (string)$row['data'] : '';
+    }
+    public function write(string $id, string $data): bool
+    {
+        $exp = time() + 60 * 60 * 24 * 30;
+        $sql = str_starts_with((string)cfg('db_dsn'), 'sqlite:')
+            ? 'INSERT INTO sessions (id, data, expires_at) VALUES (?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET data = excluded.data, expires_at = excluded.expires_at'
+            : 'INSERT INTO sessions (id, data, expires_at) VALUES (?, ?, ?)
+               ON DUPLICATE KEY UPDATE data = VALUES(data), expires_at = VALUES(expires_at)';
+        return db()->prepare($sql)->execute([$id, $data, $exp]);
+    }
+    public function destroy(string $id): bool
+    {
+        return db()->prepare('DELETE FROM sessions WHERE id = ?')->execute([$id]);
+    }
+    public function gc(int $max_lifetime): int|false
+    {
+        $st = db()->prepare('DELETE FROM sessions WHERE expires_at <= ?');
+        $st->execute([time()]);
+        return $st->rowCount();
+    }
+}
+
 function start_session(): void
 {
     if (session_status() === PHP_SESSION_ACTIVE) {
@@ -261,6 +309,7 @@ function start_session(): void
         'samesite' => 'Lax',
         'secure' => $https,
     ]);
+    session_set_save_handler(new DbSessionHandler(), true);
     session_start();
 }
 
