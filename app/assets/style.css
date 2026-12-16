@@ -175,7 +175,7 @@ button:hover, .button:hover { border-color: var(--accent); text-decoration: none
 }
 
 /* Language switcher */
-.lang-switcher { display: inline-flex; gap: 10px; font-size: 13px; }
+.lang-switcher { display: inline-flex; gap: 18px; font-size: 13px; margin-right: 8px; }
 .lang-switcher a { color: var(--muted, #888); text-decoration: none; }
 .lang-switcher a:hover { text-decoration: underline; }
 .lang-switcher a.current { color: inherit; font-weight: 700; }
