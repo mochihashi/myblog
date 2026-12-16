@@ -5,6 +5,19 @@ return [
     // Site
     'site_title' => 'My Blog',
     'site_description' => '日常の疑問を調べた記録',
+    // Per-language site names/descriptions (ja is the default, no URL prefix).
+    'site_titles' => [
+        'ja' => '日輪ノート',
+        'ko' => '히노와 노트',
+        'zh' => '日轮笔记',
+        'en' => 'Hinowa Notes',
+    ],
+    'site_descriptions' => [
+        'ja' => '日常の疑問を調べた記録',
+        'ko' => '일상의 궁금증을조사한 기록',
+        'zh' => '日常疑问的调查记录',
+        'en' => 'Notes on everyday questions, researched',
+    ],
     // Absolute base URL including subdirectory, no trailing slash.
     // Used for RSS / API responses. Leave empty to auto-detect.
     'site_url' => 'https://mochihashi.com/myblog',

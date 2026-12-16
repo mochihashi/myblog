@@ -19,6 +19,55 @@ function cfg(string $key, $default = null)
     return $CONFIG[$key] ?? $default;
 }
 
+// ---- Languages ----
+// Japanese is the default (no URL prefix); others use /ko/, /zh/, /en/.
+const LANGS = ['ja', 'ko', 'zh', 'en'];
+const LANG_NAMES = ['ja' => '日本語', 'ko' => '한국어', 'zh' => '中文', 'en' => 'English'];
+
+function valid_lang($lang): string
+{
+    return in_array($lang, LANGS, true) ? $lang : 'ja';
+}
+
+function lang_prefix(string $lang): string
+{
+    return $lang === 'ja' ? '' : '/' . $lang;
+}
+
+function site_title_for(string $lang): string
+{
+    $titles = cfg('site_titles', []);
+    if (is_array($titles) && !empty($titles[$lang])) {
+        return (string)$titles[$lang];
+    }
+    return (string)cfg('site_title', 'My Blog');
+}
+
+function site_description_for(string $lang): string
+{
+    $descs = cfg('site_descriptions', []);
+    if (is_array($descs) && !empty($descs[$lang])) {
+        return (string)$descs[$lang];
+    }
+    return $lang === 'ja' ? (string)cfg('site_description', '') : '';
+}
+
+function t(string $key, string $lang): string
+{
+    static $strings = [
+        'search' => ['ja' => '検索', 'ko' => '검색', 'zh' => '搜索', 'en' => 'Search'],
+        'tag' => ['ja' => 'タグ', 'ko' => '태그', 'zh' => '标签', 'en' => 'Tag'],
+        'search_results' => ['ja' => '検索', 'ko' => '검색', 'zh' => '搜索', 'en' => 'Search'],
+        'no_posts' => ['ja' => '記事がありません。', 'ko' => '글이 없습니다.', 'zh' => '暂无文章。', 'en' => 'No posts yet.'],
+        'not_found' => ['ja' => '記事が見つかりません', 'ko' => '글을 찾을 수 없습니다', 'zh' => '找不到文章', 'en' => 'Post not found'],
+        'page_not_found' => ['ja' => 'ページが見つかりません', 'ko' => '페이지를 찾을 수 없습니다', 'zh' => '找不到页面', 'en' => 'Page not found'],
+        'back_to_list' => ['ja' => '← 記事一覧へ', 'ko' => '← 글 목록으로', 'zh' => '← 返回文章列表', 'en' => '← Back to list'],
+        'draft' => ['ja' => '下書き', 'ko' => '초안', 'zh' => '草稿', 'en' => 'Draft'],
+        'admin' => ['ja' => '管理', 'ko' => '관리', 'zh' => '管理', 'en' => 'Admin'],
+    ];
+    return $strings[$key][$lang] ?? $strings[$key]['ja'] ?? $key;
+}
+
 // ---- Base path (subdirectory support) ----
 // config 'base_path' e.g. '/myblog'. Empty = auto-detect from SCRIPT_NAME.
 function base_path(): string
@@ -75,7 +124,8 @@ function db(): PDO
     if (str_starts_with($dsn, 'sqlite:')) {
         $pdo->exec("CREATE TABLE IF NOT EXISTS posts (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            slug TEXT NOT NULL UNIQUE,
+            slug TEXT NOT NULL,
+            lang TEXT NOT NULL DEFAULT 'ja',
             title TEXT NOT NULL,
             body_md TEXT NOT NULL,
             tags TEXT NOT NULL DEFAULT '',
@@ -84,6 +134,33 @@ function db(): PDO
             updated_at TEXT NOT NULL,
             published_at TEXT
         )");
+        // Migration for existing SQLite DBs: add lang, relax slug uniqueness.
+        $cols = array_column($pdo->query("PRAGMA table_info(posts)")->fetchAll(), 'name');
+        if (!in_array('lang', $cols, true)) {
+            $pdo->exec("ALTER TABLE posts ADD COLUMN lang TEXT NOT NULL DEFAULT 'ja'");
+        }
+        $tableSql = (string)$pdo->query(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='posts'"
+        )->fetchColumn();
+        if (str_contains($tableSql, 'slug TEXT NOT NULL UNIQUE')) {
+            $pdo->exec("ALTER TABLE posts RENAME TO posts_old");
+            $pdo->exec("CREATE TABLE posts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                slug TEXT NOT NULL,
+                lang TEXT NOT NULL DEFAULT 'ja',
+                title TEXT NOT NULL,
+                body_md TEXT NOT NULL,
+                tags TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'published',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                published_at TEXT
+            )");
+            $pdo->exec("INSERT INTO posts (id, slug, lang, title, body_md, tags, status, created_at, updated_at, published_at)
+                        SELECT id, slug, lang, title, body_md, tags, status, created_at, updated_at, published_at FROM posts_old");
+            $pdo->exec("DROP TABLE posts_old");
+        }
+        $pdo->exec("CREATE UNIQUE INDEX IF NOT EXISTS uq_posts_slug_lang ON posts(slug, lang)");
         $pdo->exec("CREATE TABLE IF NOT EXISTS sessions (
             id TEXT PRIMARY KEY,
             data TEXT NOT NULL,
@@ -93,6 +170,7 @@ function db(): PDO
         $pdo->exec("CREATE TABLE IF NOT EXISTS posts (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             slug VARCHAR(191) NOT NULL,
+            lang VARCHAR(5) NOT NULL DEFAULT 'ja',
             title VARCHAR(500) NOT NULL,
             body_md MEDIUMTEXT NOT NULL,
             tags VARCHAR(500) NOT NULL DEFAULT '',
@@ -101,9 +179,21 @@ function db(): PDO
             updated_at DATETIME NOT NULL,
             published_at DATETIME NULL,
             PRIMARY KEY (id),
-            UNIQUE KEY uq_posts_slug (slug),
+            UNIQUE KEY uq_posts_slug_lang (slug, lang),
             KEY idx_posts_status_pub (status, published_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        // Migration for existing MySQL DBs: add lang, slug unique per language.
+        $cols = array_column(
+            $pdo->query("SHOW COLUMNS FROM posts")->fetchAll(), 'Field'
+        );
+        if (!in_array('lang', $cols, true)) {
+            $pdo->exec("ALTER TABLE posts ADD COLUMN lang VARCHAR(5) NOT NULL DEFAULT 'ja' AFTER slug");
+            $idx = $pdo->query("SHOW INDEX FROM posts WHERE Key_name = 'uq_posts_slug'")->fetchAll();
+            if ($idx) {
+                $pdo->exec("ALTER TABLE posts DROP INDEX uq_posts_slug");
+            }
+            $pdo->exec("ALTER TABLE posts ADD UNIQUE KEY uq_posts_slug_lang (slug, lang)");
+        }
         $pdo->exec("CREATE TABLE IF NOT EXISTS sessions (
             id VARCHAR(128) NOT NULL,
             data MEDIUMTEXT NOT NULL,
@@ -138,7 +228,7 @@ function slugify(string $title): string
     return $s;
 }
 
-function unique_slug(string $base, ?int $excludeId = null): string
+function unique_slug(string $base, ?int $excludeId = null, string $lang = 'ja'): string
 {
     if ($base === '') {
         $base = 'post-' . date('Ymd');
@@ -146,8 +236,8 @@ function unique_slug(string $base, ?int $excludeId = null): string
     $slug = $base;
     $i = 2;
     while (true) {
-        $sql = 'SELECT id FROM posts WHERE slug = ?';
-        $args = [$slug];
+        $sql = 'SELECT id FROM posts WHERE slug = ? AND lang = ?';
+        $args = [$slug, $lang];
         if ($excludeId !== null) {
             $sql .= ' AND id <> ?';
             $args[] = $excludeId;
@@ -185,16 +275,17 @@ function create_post(array $data): array
         throw new InvalidArgumentException('title は必須です');
     }
     $status = ($data['status'] ?? 'published') === 'draft' ? 'draft' : 'published';
+    $lang = valid_lang($data['lang'] ?? 'ja');
     $slug = validate_slug(trim((string)($data['slug'] ?? '')))
-        ?? unique_slug(slugify($title));
-    $slug = unique_slug($slug);
+        ?? unique_slug(slugify($title), null, $lang);
+    $slug = unique_slug($slug, null, $lang);
     $now = now_str();
     $st = db()->prepare(
-        'INSERT INTO posts (slug, title, body_md, tags, status, created_at, updated_at, published_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO posts (slug, lang, title, body_md, tags, status, created_at, updated_at, published_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     $st->execute([
-        $slug, $title, $body, normalize_tags($data['tags'] ?? ''), $status,
+        $slug, $lang, $title, $body, normalize_tags($data['tags'] ?? ''), $status,
         $now, $now, $status === 'published' ? $now : null,
     ]);
     return get_post_by_id((int)db()->lastInsertId());
@@ -216,18 +307,19 @@ function update_post(int $id, array $data): array
     if (isset($data['status'])) {
         $status = $data['status'] === 'draft' ? 'draft' : 'published';
     }
+    $lang = isset($data['lang']) ? valid_lang($data['lang']) : ($post['lang'] ?? 'ja');
     $slug = $post['slug'];
     if (isset($data['slug']) && trim((string)$data['slug']) !== '') {
-        $slug = unique_slug(validate_slug(trim((string)$data['slug'])), $id);
+        $slug = unique_slug(validate_slug(trim((string)$data['slug'])), $id, $lang);
     }
     $publishedAt = $post['published_at'];
     if ($status === 'published' && empty($publishedAt)) {
         $publishedAt = now_str();
     }
     $st = db()->prepare(
-        'UPDATE posts SET slug=?, title=?, body_md=?, tags=?, status=?, updated_at=?, published_at=? WHERE id=?'
+        'UPDATE posts SET slug=?, lang=?, title=?, body_md=?, tags=?, status=?, updated_at=?, published_at=? WHERE id=?'
     );
-    $st->execute([$slug, $title, $body, $tags, $status, now_str(), $publishedAt, $id]);
+    $st->execute([$slug, $lang, $title, $body, $tags, $status, now_str(), $publishedAt, $id]);
     return get_post_by_id($id);
 }
 
@@ -238,11 +330,23 @@ function get_post_by_id(int $id): ?array
     return $st->fetch() ?: null;
 }
 
-function get_post_by_slug(string $slug): ?array
+function get_post_by_slug(string $slug, string $lang = 'ja'): ?array
 {
-    $st = db()->prepare('SELECT * FROM posts WHERE slug = ?');
-    $st->execute([$slug]);
+    $st = db()->prepare('SELECT * FROM posts WHERE slug = ? AND lang = ?');
+    $st->execute([$slug, $lang]);
     return $st->fetch() ?: null;
+}
+
+// Published translations of a slug: [lang => post]
+function post_translations(string $slug): array
+{
+    $st = db()->prepare("SELECT * FROM posts WHERE slug = ? AND status = 'published'");
+    $st->execute([$slug]);
+    $out = [];
+    foreach ($st->fetchAll() as $row) {
+        $out[$row['lang'] ?? 'ja'] = $row;
+    }
+    return $out;
 }
 
 function first_image(string $bodyMd): ?string
@@ -385,10 +489,11 @@ function post_json(array $post): array
     return [
         'id' => (int)$post['id'],
         'slug' => $post['slug'],
+        'lang' => $post['lang'] ?? 'ja',
         'title' => $post['title'],
         'tags' => tags_array($post),
         'status' => $post['status'],
-        'url' => site_url('/post/' . $post['slug']),
+        'url' => site_url(lang_prefix($post['lang'] ?? 'ja') . '/post/' . $post['slug']),
         'created_at' => $post['created_at'],
         'updated_at' => $post['updated_at'],
         'published_at' => $post['published_at'],

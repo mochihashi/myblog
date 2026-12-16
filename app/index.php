@@ -23,6 +23,24 @@ if ($bp !== '' && str_starts_with($path, $bp)) {
 $path = '/' . trim($path, '/');
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
+// Language prefix: /ko/... /zh/... /en/... (Japanese = no prefix)
+$LANG = 'ja';
+if (preg_match('#^/(ko|zh|en)(/.*)?$#', $path, $lm)) {
+    $LANG = $lm[1];
+    $path = $lm[2] ?? '/';
+    if ($path === '') {
+        $path = '/';
+    }
+}
+// Alternate-language URLs for the language switcher (set by post handler).
+$LANG_ALTERNATES = null;
+
+function lurl(string $path = '/'): string
+{
+    global $LANG;
+    return url(lang_prefix($LANG) . '/' . ltrim($path, '/'));
+}
+
 // ---------------------------------------------------------------- API
 if (str_starts_with($path, '/api/')) {
     if (!api_authorized()) {
@@ -38,7 +56,7 @@ if (str_starts_with($path, '/api/')) {
             json_response(['ok' => true, 'post' => post_json($post)], 201);
         }
         if (preg_match('#^/api/posts/([a-z0-9-]+)$#', $path, $m)) {
-            $post = ctype_digit($m[1]) ? get_post_by_id((int)$m[1]) : get_post_by_slug($m[1]);
+            $post = ctype_digit($m[1]) ? get_post_by_id((int)$m[1]) : get_post_by_slug($m[1], valid_lang($_GET['lang'] ?? 'ja'));
             if (!$post) {
                 json_response(['error' => 'not found'], 404);
             }
@@ -76,12 +94,31 @@ if (str_starts_with($path, '/api/')) {
 // ---------------------------------------------------------------- Layout
 function layout(string $title, string $content, string $description = ''): void
 {
-    $site = e(cfg('site_title', 'My Blog'));
-    $desc = $description !== '' ? $description : (string)cfg('site_description', '');
+    global $LANG, $LANG_ALTERNATES;
+    $siteTitle = site_title_for($LANG);
+    $site = e($siteTitle);
+    $desc = $description !== '' ? $description : site_description_for($LANG);
+    $hreflang = '';
+    if (is_array($LANG_ALTERNATES)) {
+        foreach ($LANG_ALTERNATES as $l => $href) {
+            $hreflang .= '<link rel="alternate" hreflang="' . $l . '" href="' . e($href) . '">';
+        }
+    }
+    $switcher = '<span class="lang-switcher">';
+    foreach (LANGS as $l) {
+        $href = is_array($LANG_ALTERNATES) && isset($LANG_ALTERNATES[$l])
+            ? $LANG_ALTERNATES[$l]
+            : url(lang_prefix($l) . '/');
+        $switcher .= '<a href="' . e($href) . '"'
+            . ($l === $LANG ? ' class="current" aria-current="true"' : '')
+            . '>' . LANG_NAMES[$l] . '</a>';
+    }
+    $switcher .= '</span>';
     header('Content-Type: text/html; charset=UTF-8');
-    echo '<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8">'
+    echo '<!DOCTYPE html><html lang="' . $LANG . '"><head><meta charset="UTF-8">'
         . '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        . '<title>' . ($title === cfg('site_title', 'My Blog') ? $site : e($title) . ' | ' . $site) . '</title>'
+        . '<title>' . ($title === $siteTitle ? $site : e($title) . ' | ' . $site) . '</title>'
+        . $hreflang
         . ($desc !== '' ? '<meta name="description" content="' . e($desc) . '">' : '')
         . '<link rel="icon" href="' . e(url('/assets/favicon.ico')) . '" sizes="any">'
         . '<link rel="icon" type="image/png" href="' . e(url('/assets/favicon.png')) . '">'
@@ -89,17 +126,18 @@ function layout(string $title, string $content, string $description = ''): void
         . '<meta name="apple-mobile-web-app-title" content="' . $site . '">'
         . '<meta name="theme-color" content="#f7f2e4">'
         . '<link rel="stylesheet" href="' . e(url('/assets/style.css')) . '">'
-        . '<link rel="alternate" type="application/rss+xml" title="' . $site . '" href="' . e(url('/feed.xml')) . '">'
+        . '<link rel="alternate" type="application/rss+xml" title="' . $site . '" href="' . e(lurl('/feed.xml')) . '">'
         . '</head><body>'
         . '<header class="site-header"><div class="wrap">'
-        . '<a class="site-title" href="' . e(url('/')) . '">'
+        . '<a class="site-title" href="' . e(lurl('/')) . '">'
         . '<img class="site-avatar" src="' . e(url('/assets/me.jpg')) . '" alt="">'
         . '<span>' . $site . '</span></a>'
-        . '<nav><form class="search" action="' . e(url('/')) . '" method="get">'
-        . '<input type="search" name="q" placeholder="検索" value="' . e($_GET['q'] ?? '') . '">'
+        . '<nav>' . $switcher
+        . '<form class="search" action="' . e(lurl('/')) . '" method="get">'
+        . '<input type="search" name="q" placeholder="' . e(t('search', $LANG)) . '" value="' . e($_GET['q'] ?? '') . '">'
         . '</form>'
-        . '<a href="' . e(url('/feed.xml')) . '">RSS</a>'
-        . (is_admin() ? '<a href="' . e(url('/admin')) . '">管理</a>' : '')
+        . '<a href="' . e(lurl('/feed.xml')) . '">RSS</a>'
+        . (is_admin() ? '<a href="' . e(url('/admin')) . '">' . e(t('admin', $LANG)) . '</a>' : '')
         . '</nav></div></header>'
         . '<main class="wrap">' . $content . '</main>'
         . '<footer class="site-footer"><div class="wrap">' . $site . '</div></footer>'
@@ -110,15 +148,17 @@ function tag_links(array $post): string
 {
     $out = [];
     foreach (tags_array($post) as $t) {
-        $out[] = '<a class="tag" href="' . e(url('/?tag=' . rawurlencode($t))) . '">' . e($t) . '</a>';
+        $out[] = '<a class="tag" href="' . e(lurl('/?tag=' . rawurlencode($t))) . '">' . e($t) . '</a>';
     }
     return implode(' ', $out);
 }
 
 function post_date(array $post): string
 {
+    global $LANG;
     $d = $post['published_at'] ?: $post['created_at'];
-    return date('Y年n月j日', strtotime($d));
+    $fmt = ['ja' => 'Y年n月j日', 'ko' => 'Y년 n월 j일', 'zh' => 'Y年n月j日', 'en' => 'M j, Y'][$LANG];
+    return date($fmt, strtotime($d));
 }
 
 // ---------------------------------------------------------------- Public
@@ -128,8 +168,8 @@ if ($path === '/' && $method === 'GET') {
     $tag = trim((string)($_GET['tag'] ?? ''));
     $q = trim((string)($_GET['q'] ?? ''));
 
-    $where = ["status = 'published'"];
-    $args = [];
+    $where = ["status = 'published'", 'lang = ?'];
+    $args = [$LANG];
     if ($tag !== '') {
         $where[] = "(tags = ? OR tags LIKE ? OR tags LIKE ? OR tags LIKE ?)";
         array_push($args, $tag, $tag . ',%', '%,' . $tag, '%,' . $tag . ',%');
@@ -156,22 +196,22 @@ if ($path === '/' && $method === 'GET') {
 
     $html = '';
     if ($tag !== '') {
-        $html .= '<h1 class="page-title">タグ: ' . e($tag) . '</h1>';
+        $html .= '<h1 class="page-title">' . e(t('tag', $LANG)) . ': ' . e($tag) . '</h1>';
     } elseif ($q !== '') {
-        $html .= '<h1 class="page-title">検索: ' . e($q) . '</h1>';
+        $html .= '<h1 class="page-title">' . e(t('search_results', $LANG)) . ': ' . e($q) . '</h1>';
     }
     if (!$posts) {
-        $html .= '<p class="empty">記事がありません。</p>';
+        $html .= '<p class="empty">' . e(t('no_posts', $LANG)) . '</p>';
     }
     foreach ($posts as $post) {
         $thumb = first_image($post['body_md']);
         $html .= '<article class="post-summary"><div class="post-summary-text">'
-            . '<h2><a href="' . e(url('/post/' . $post['slug'])) . '">' . e($post['title']) . '</a></h2>'
+            . '<h2><a href="' . e(lurl('/post/' . $post['slug'])) . '">' . e($post['title']) . '</a></h2>'
             . '<div class="meta"><time>' . e(post_date($post)) . '</time> ' . tag_links($post) . '</div>'
             . '<p>' . e(excerpt($post['body_md'])) . '</p>'
             . '</div>'
             . ($thumb !== null
-                ? '<a class="post-thumb" href="' . e(url('/post/' . $post['slug'])) . '">'
+                ? '<a class="post-thumb" href="' . e(lurl('/post/' . $post['slug'])) . '">'
                   . '<img src="' . e($thumb) . '" alt="" loading="lazy"></a>'
                 : '')
             . '</article>';
@@ -180,49 +220,54 @@ if ($path === '/' && $method === 'GET') {
         $qs = array_filter(['tag' => $tag, 'q' => $q]);
         $html .= '<nav class="pagination">';
         for ($p = 1; $p <= $pages; $p++) {
-            $link = url('/?' . http_build_query($qs + ['page' => $p]));
+            $link = lurl('/?' . http_build_query($qs + ['page' => $p]));
             $html .= $p === $page
                 ? '<span class="current">' . $p . '</span>'
                 : '<a href="' . e($link) . '">' . $p . '</a>';
         }
         $html .= '</nav>';
     }
-    layout((string)cfg('site_title', 'My Blog'), $html);
+    layout(site_title_for($LANG), $html);
     exit;
 }
 
 if (preg_match('#^/post/([a-z0-9-]+)$#', $path, $m) && $method === 'GET') {
-    $post = get_post_by_slug($m[1]);
+    $post = get_post_by_slug($m[1], $LANG);
     if (!$post || ($post['status'] !== 'published' && !is_admin())) {
         http_response_code(404);
-        layout('404', '<h1 class="page-title">記事が見つかりません</h1>');
+        layout('404', '<h1 class="page-title">' . e(t('not_found', $LANG)) . '</h1>');
         exit;
     }
-    $draft = $post['status'] === 'draft' ? ' <span class="badge">下書き</span>' : '';
+    $LANG_ALTERNATES = [];
+    foreach (post_translations($post['slug']) as $l => $tr) {
+        $LANG_ALTERNATES[$l] = site_url(lang_prefix($l) . '/post/' . $post['slug']);
+    }
+    $draft = $post['status'] === 'draft' ? ' <span class="badge">' . e(t('draft', $LANG)) . '</span>' : '';
     $html = '<article class="post">'
         . '<h1>' . e($post['title']) . $draft . '</h1>'
         . '<div class="meta"><time>' . e(post_date($post)) . '</time> ' . tag_links($post) . '</div>'
         . '<div class="post-body">' . render_markdown($post['body_md']) . '</div>'
         . '</article>'
-        . '<p class="back"><a href="' . e(url('/')) . '">← 記事一覧へ</a></p>';
+        . '<p class="back"><a href="' . e(lurl('/')) . '">' . e(t('back_to_list', $LANG)) . '</a></p>';
     layout($post['title'], $html, excerpt($post['body_md']));
     exit;
 }
 
 if ($path === '/feed.xml' && $method === 'GET') {
-    $st = db()->query(
-        "SELECT * FROM posts WHERE status = 'published'
+    $st = db()->prepare(
+        "SELECT * FROM posts WHERE status = 'published' AND lang = ?
          ORDER BY COALESCE(published_at, created_at) DESC, id DESC LIMIT 20"
     );
+    $st->execute([$LANG]);
     header('Content-Type: application/rss+xml; charset=UTF-8');
     echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
     echo '<rss version="2.0"><channel>'
-        . '<title>' . e(cfg('site_title', 'My Blog')) . '</title>'
-        . '<link>' . e(site_url('/')) . '</link>'
-        . '<description>' . e(cfg('site_description', '')) . '</description>'
-        . '<language>ja</language>';
+        . '<title>' . e(site_title_for($LANG)) . '</title>'
+        . '<link>' . e(site_url(lang_prefix($LANG) . '/')) . '</link>'
+        . '<description>' . e(site_description_for($LANG)) . '</description>'
+        . '<language>' . $LANG . '</language>';
     foreach ($st->fetchAll() as $post) {
-        $link = site_url('/post/' . $post['slug']);
+        $link = site_url(lang_prefix($LANG) . '/post/' . $post['slug']);
         echo '<item>'
             . '<title>' . e($post['title']) . '</title>'
             . '<link>' . e($link) . '</link>'
@@ -277,9 +322,10 @@ if (str_starts_with($path, '/admin')) {
             . '<p><a class="button" href="' . e(url('/admin/new')) . '">新規記事</a> '
             . '<form method="post" action="' . e(url('/logout')) . '" class="inline">'
             . csrf_field() . '<button type="submit">ログアウト</button></form></p>'
-            . '<table class="admin-table"><thead><tr><th>タイトル</th><th>状態</th><th>更新</th><th></th></tr></thead><tbody>';
+            . '<table class="admin-table"><thead><tr><th>タイトル</th><th>言語</th><th>状態</th><th>更新</th><th></th></tr></thead><tbody>';
         foreach ($posts as $post) {
-            $html .= '<tr><td><a href="' . e(url('/post/' . $post['slug'])) . '">' . e($post['title']) . '</a></td>'
+            $html .= '<tr><td><a href="' . e(url(lang_prefix($post['lang'] ?? 'ja') . '/post/' . $post['slug'])) . '">' . e($post['title']) . '</a></td>'
+                . '<td>' . e(LANG_NAMES[$post['lang'] ?? 'ja'] ?? ($post['lang'] ?? 'ja')) . '</td>'
                 . '<td>' . ($post['status'] === 'draft' ? '下書き' : '公開') . '</td>'
                 . '<td>' . e(substr($post['updated_at'], 0, 16)) . '</td>'
                 . '<td><a href="' . e(url('/admin/edit?id=' . $post['id'])) . '">編集</a> '
@@ -306,6 +352,12 @@ if (str_starts_with($path, '/admin')) {
         }
         $v = fn($k) => e($post[$k] ?? '');
         $status = $post['status'] ?? 'published';
+        $postLang = $post['lang'] ?? 'ja';
+        $langOptions = '';
+        foreach (LANGS as $l) {
+            $langOptions .= '<option value="' . $l . '"'
+                . ($l === $postLang ? ' selected' : '') . '>' . LANG_NAMES[$l] . '</option>';
+        }
         $html = '<h1 class="page-title">' . ($post ? '記事編集' : '新規記事') . '</h1>'
             . '<form method="post" action="' . e(url('/admin/save')) . '" class="form editor">'
             . csrf_field()
@@ -313,6 +365,7 @@ if (str_starts_with($path, '/admin')) {
             . '<label>タイトル <input type="text" name="title" value="' . $v('title') . '" required></label>'
             . '<label>slug（空欄で自動） <input type="text" name="slug" value="' . $v('slug') . '"></label>'
             . '<label>タグ（カンマ区切り） <input type="text" name="tags" value="' . $v('tags') . '"></label>'
+            . '<label>言語 <select name="lang">' . $langOptions . '</select></label>'
             . '<label>状態 <select name="status">'
             . '<option value="published"' . ($status === 'published' ? ' selected' : '') . '>公開</option>'
             . '<option value="draft"' . ($status === 'draft' ? ' selected' : '') . '>下書き</option>'
@@ -357,13 +410,14 @@ document.getElementById("imgbtn").addEventListener("click", async () => {
                 'tags' => $_POST['tags'] ?? '',
                 'status' => $_POST['status'] ?? 'published',
                 'slug' => $_POST['slug'] ?? '',
+                'lang' => $_POST['lang'] ?? 'ja',
             ];
             if (!empty($_POST['id'])) {
                 $post = update_post((int)$_POST['id'], $data);
             } else {
                 $post = create_post($data);
             }
-            redirect('/post/' . $post['slug']);
+            redirect(lang_prefix($post['lang'] ?? 'ja') . '/post/' . $post['slug']);
         } catch (Throwable $ex) {
             layout('エラー', '<p class="error">' . e($ex->getMessage()) . '</p>'
                 . '<p><a href="' . e(url('/admin')) . '">戻る</a></p>');
@@ -393,4 +447,4 @@ document.getElementById("imgbtn").addEventListener("click", async () => {
 
 // ---------------------------------------------------------------- 404
 http_response_code(404);
-layout('404', '<h1 class="page-title">ページが見つかりません</h1>');
+layout('404', '<h1 class="page-title">' . e(t('page_not_found', $LANG)) . '</h1>');

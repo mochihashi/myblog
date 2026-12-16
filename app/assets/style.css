@@ -173,3 +173,9 @@ button:hover, .button:hover { border-color: var(--accent); text-decoration: none
 .admin-table th, .admin-table td {
   border-bottom: 1px solid var(--border); padding: 8px 6px; text-align: left;
 }
+
+/* Language switcher */
+.lang-switcher { display: inline-flex; gap: 10px; font-size: 13px; }
+.lang-switcher a { color: var(--muted, #888); text-decoration: none; }
+.lang-switcher a:hover { text-decoration: underline; }
+.lang-switcher a.current { color: inherit; font-weight: 700; }
