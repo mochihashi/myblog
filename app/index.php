@@ -159,10 +159,16 @@ if ($path === '/' && $method === 'GET') {
         $html .= '<p class="empty">記事がありません。</p>';
     }
     foreach ($posts as $post) {
-        $html .= '<article class="post-summary">'
+        $thumb = first_image($post['body_md']);
+        $html .= '<article class="post-summary"><div class="post-summary-text">'
             . '<h2><a href="' . e(url('/post/' . $post['slug'])) . '">' . e($post['title']) . '</a></h2>'
             . '<div class="meta"><time>' . e(post_date($post)) . '</time> ' . tag_links($post) . '</div>'
             . '<p>' . e(excerpt($post['body_md'])) . '</p>'
+            . '</div>'
+            . ($thumb !== null
+                ? '<a class="post-thumb" href="' . e(url('/post/' . $post['slug'])) . '">'
+                  . '<img src="' . e($thumb) . '" alt="" loading="lazy"></a>'
+                : '')
             . '</article>';
     }
     if ($pages > 1) {

@@ -245,6 +245,14 @@ function get_post_by_slug(string $slug): ?array
     return $st->fetch() ?: null;
 }
 
+function first_image(string $bodyMd): ?string
+{
+    if (preg_match('/!\[[^\]]*\]\(([^)\s]+)\)/', $bodyMd, $m)) {
+        return $m[1];
+    }
+    return null;
+}
+
 function excerpt(string $bodyMd, int $len = 140): string
 {
     $text = preg_replace('/```.*?```/s', ' ', $bodyMd);

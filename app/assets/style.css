@@ -74,7 +74,19 @@ a:hover { text-decoration: underline; text-underline-offset: 3px; }
 }
 
 .page-title { font-size: 1.5rem; font-weight: 600; letter-spacing: 0.05em; }
-.post-summary { padding: 22px 0; border-bottom: 1px solid var(--border); }
+.post-summary {
+  padding: 22px 0; border-bottom: 1px solid var(--border);
+  display: flex; gap: 20px; align-items: flex-start;
+}
+.post-summary-text { flex: 1; min-width: 0; }
+.post-thumb { flex: none; }
+.post-thumb img {
+  width: 132px; height: 99px; object-fit: cover; display: block;
+  border-radius: 3px; border: 1px solid var(--border);
+}
+@media (max-width: 560px) {
+  .post-thumb img { width: 96px; height: 72px; }
+}
 .post-summary h2 {
   margin: 0 0 4px; font-size: 1.35rem; line-height: 1.55; font-weight: 600;
 }
