@@ -81,7 +81,7 @@ function layout(string $title, string $content, string $description = ''): void
     header('Content-Type: text/html; charset=UTF-8');
     echo '<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8">'
         . '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        . '<title>' . e($title) . ' | ' . $site . '</title>'
+        . '<title>' . ($title === cfg('site_title', 'My Blog') ? $site : e($title) . ' | ' . $site) . '</title>'
         . ($desc !== '' ? '<meta name="description" content="' . e($desc) . '">' : '')
         . '<link rel="icon" href="' . e(url('/assets/favicon.ico')) . '" sizes="any">'
         . '<link rel="icon" type="image/png" href="' . e(url('/assets/favicon.png')) . '">'
