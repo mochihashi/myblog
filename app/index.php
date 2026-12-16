@@ -83,6 +83,11 @@ function layout(string $title, string $content, string $description = ''): void
         . '<meta name="viewport" content="width=device-width, initial-scale=1">'
         . '<title>' . e($title) . ' | ' . $site . '</title>'
         . ($desc !== '' ? '<meta name="description" content="' . e($desc) . '">' : '')
+        . '<link rel="icon" href="' . e(url('/assets/favicon.ico')) . '" sizes="any">'
+        . '<link rel="icon" type="image/png" href="' . e(url('/assets/favicon.png')) . '">'
+        . '<link rel="apple-touch-icon" href="' . e(url('/assets/apple-touch-icon.png')) . '">'
+        . '<meta name="apple-mobile-web-app-title" content="' . $site . '">'
+        . '<meta name="theme-color" content="#f7f2e4">'
         . '<link rel="stylesheet" href="' . e(url('/assets/style.css')) . '">'
         . '<link rel="alternate" type="application/rss+xml" title="' . $site . '" href="' . e(url('/feed.xml')) . '">'
         . '</head><body>'
