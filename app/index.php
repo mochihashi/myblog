@@ -92,7 +92,73 @@ if (str_starts_with($path, '/api/')) {
 }
 
 // ---------------------------------------------------------------- Layout
-function layout(string $title, string $content, string $description = ''): void
+
+function post_nav(array $post): string
+{
+    global $LANG;
+    $date = $post['published_at'] ?: $post['created_at'];
+    $find = static function (string $op, string $order) use ($LANG, $date, $post): ?array {
+        $st = db()->prepare(
+            "SELECT slug, title FROM posts
+             WHERE status = 'published' AND lang = ?
+               AND (COALESCE(published_at, created_at) {$op} ?
+                    OR (COALESCE(published_at, created_at) = ? AND id {$op} ?))
+             ORDER BY COALESCE(published_at, created_at) {$order}, id {$order} LIMIT 1"
+        );
+        $st->execute([$LANG, $date, $date, $post['id']]);
+        $row = $st->fetch();
+        return $row ?: null;
+    };
+    $prev = $find('<', 'DESC');   // older
+    $next = $find('>', 'ASC');    // newer
+    if (!$prev && !$next) {
+        return '';
+    }
+    $html = '<nav class="post-nav">';
+    $html .= $prev
+        ? '<a class="post-nav-prev" href="' . e(lurl('/post/' . $prev['slug'])) . '">'
+          . '<span class="post-nav-label">← ' . e(t('prev_post', $LANG)) . '</span>'
+          . '<span class="post-nav-title">' . e($prev['title']) . '</span></a>'
+        : '<span></span>';
+    $html .= $next
+        ? '<a class="post-nav-next" href="' . e(lurl('/post/' . $next['slug'])) . '">'
+          . '<span class="post-nav-label">' . e(t('next_post', $LANG)) . ' →</span>'
+          . '<span class="post-nav-title">' . e($next['title']) . '</span></a>'
+        : '<span></span>';
+    return $html . '</nav>';
+}
+
+
+function absolute_url(string $path): string
+{
+    if (preg_match('#^https?://#', $path)) {
+        return $path;
+    }
+    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+    $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
+    return $scheme . '://' . $host . $path;
+}
+
+function og_meta(string $title, string $desc, ?string $image, string $type): string
+{
+    if ($image === null || $image === '') {
+        $image = is_file(__DIR__ . '/assets/img.jpg') ? url('/assets/img.jpg') : url('/assets/me.jpg');
+    }
+    $img = absolute_url($image);
+    $pageUrl = absolute_url($_SERVER['REQUEST_URI'] ?? url('/'));
+    $html = '<meta property="og:type" content="' . e($type) . '">'
+        . '<meta property="og:title" content="' . e($title) . '">'
+        . '<meta property="og:url" content="' . e($pageUrl) . '">'
+        . '<meta property="og:image" content="' . e($img) . '">'
+        . '<meta name="twitter:card" content="summary_large_image">'
+        . '<meta name="twitter:image" content="' . e($img) . '">';
+    if ($desc !== '') {
+        $html .= '<meta property="og:description" content="' . e($desc) . '">';
+    }
+    return $html;
+}
+
+function layout(string $title, string $content, string $description = '', ?string $ogImage = null, string $ogType = 'website'): void
 {
     global $LANG, $LANG_ALTERNATES;
     $siteTitle = site_title_for($LANG);
@@ -120,6 +186,7 @@ function layout(string $title, string $content, string $description = ''): void
         . '<title>' . ($title === $siteTitle ? $site : e($title) . ' | ' . $site) . '</title>'
         . $hreflang
         . ($desc !== '' ? '<meta name="description" content="' . e($desc) . '">' : '')
+        . og_meta($title === $siteTitle ? $siteTitle : $title, $desc, $ogImage, $ogType)
         . '<link rel="icon" href="' . e(url('/assets/favicon.ico')) . '" sizes="any">'
         . '<link rel="icon" type="image/png" href="' . e(url('/assets/favicon.png')) . '">'
         . '<link rel="apple-touch-icon" href="' . e(url('/assets/apple-touch-icon.png')) . '">'
@@ -249,8 +316,9 @@ if (preg_match('#^/post/([a-z0-9-]+)$#', $path, $m) && $method === 'GET') {
         . '<div class="meta"><time>' . e(post_date($post)) . '</time> ' . tag_links($post) . '</div>'
         . '<div class="post-body">' . render_markdown($post['body_md']) . '</div>'
         . '</article>'
+        . post_nav($post)
         . '<p class="back"><a href="' . e(lurl('/')) . '">' . e(t('back_to_list', $LANG)) . '</a></p>';
-    layout($post['title'], $html, excerpt($post['body_md']));
+    layout($post['title'], $html, excerpt($post['body_md']), first_image($post['body_md']), 'article');
     exit;
 }
 

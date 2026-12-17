@@ -193,3 +193,17 @@ html[lang="en"] {
   --serif: Georgia, "Times New Roman", serif;
   --sans: -apple-system, "Helvetica Neue", Arial, sans-serif;
 }
+
+
+/* Previous / next post navigation */
+.post-nav {
+  display: flex; justify-content: space-between; gap: 16px;
+  margin-top: 48px; padding-top: 20px;
+  border-top: 1px solid var(--border);
+  font-family: var(--sans);
+}
+.post-nav a { display: block; max-width: 48%; text-decoration: none; }
+.post-nav-next { text-align: right; margin-left: auto; }
+.post-nav-label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 4px; }
+.post-nav-title { display: block; font-size: 0.98rem; line-height: 1.5; }
+.post-nav a:hover .post-nav-title { text-decoration: underline; }

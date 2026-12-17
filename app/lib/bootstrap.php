@@ -62,6 +62,8 @@ function t(string $key, string $lang): string
         'not_found' => ['ja' => '記事が見つかりません', 'ko' => '글을 찾을 수 없습니다', 'zh' => '找不到文章', 'en' => 'Post not found'],
         'page_not_found' => ['ja' => 'ページが見つかりません', 'ko' => '페이지를 찾을 수 없습니다', 'zh' => '找不到页面', 'en' => 'Page not found'],
         'back_to_list' => ['ja' => '← 記事一覧へ', 'ko' => '← 글 목록으로', 'zh' => '← 返回文章列表', 'en' => '← Back to list'],
+        'prev_post' => ['ja' => '前の記事', 'ko' => '이전 글', 'zh' => '上一篇', 'en' => 'Previous post'],
+        'next_post' => ['ja' => '次の記事', 'ko' => '다음 글', 'zh' => '下一篇', 'en' => 'Next post'],
         'draft' => ['ja' => '下書き', 'ko' => '초안', 'zh' => '草稿', 'en' => 'Draft'],
         'admin' => ['ja' => '管理', 'ko' => '관리', 'zh' => '管理', 'en' => 'Admin'],
     ];
