@@ -182,6 +182,9 @@ function layout(string $title, string $content, string $description = '', ?strin
     $switcher .= '</span>';
     header('Content-Type: text/html; charset=UTF-8');
     echo '<!DOCTYPE html><html lang="' . $LANG . '"><head><meta charset="UTF-8">'
+        . '<script async src="https://www.googletagmanager.com/gtag/js?id=G-0GSQQXT4XV"></script>'
+        . '<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}'
+        . "gtag('js',new Date());gtag('config','G-0GSQQXT4XV');</script>"
         . '<meta name="viewport" content="width=device-width, initial-scale=1">'
         . '<title>' . ($title === $siteTitle ? $site : e($title) . ' | ' . $site) . '</title>'
         . $hreflang
