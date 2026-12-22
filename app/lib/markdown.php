@@ -31,7 +31,7 @@ function md_inline(string $text): string
     // Links [label](url) — only http(s), mailto, or site-relative.
     $text = preg_replace_callback('/\[([^\]]+)\]\(([^)\s]+)\)/', function ($m) {
         $url = $m[2];
-        if (!preg_match('#^(https?://|mailto:|/|#)#', $url)) {
+        if (!preg_match('~^(https?://|mailto:|/|#)~', $url)) {
             return $m[0];
         }
         $ext = preg_match('#^https?://#', $url) ? ' rel="noopener noreferrer"' : '';
